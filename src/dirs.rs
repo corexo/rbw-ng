@@ -239,6 +239,16 @@ pub fn profiles() -> Vec<(Option<String>, std::path::PathBuf)> {
 // the data share one.
 pub fn profile_dirs() -> Vec<std::path::PathBuf> {
     let mut dirs = vec![config_dir(), data_dir(), cache_dir(), runtime_dir()];
+    // Windows keeps them in two folders that are the profile's alone, the
+    // roaming one and the local one
+    #[cfg(windows)]
+    for dir in &mut dirs {
+        if let Some(profile) =
+            dir.ancestors().find(|dir| dir.ends_with(profile()))
+        {
+            *dir = profile.to_path_buf();
+        }
+    }
     dirs.dedup();
     dirs
 }

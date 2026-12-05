@@ -2625,9 +2625,15 @@ fn run_agent() -> anyhow::Result<()> {
         .map(std::path::PathBuf::from)
         .or_else(own_agent)
         .unwrap_or_else(|| "rbw-agent".into());
-    let status = std::process::Command::new(agent_path)
-        .status()
-        .context("failed to run rbw-agent")?;
+    let mut agent = std::process::Command::new(agent_path);
+    // an rbw that an app runs has no console, and Windows would open one,
+    // in a window, for the agent
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(
+        &mut agent,
+        0x0800_0000, // CREATE_NO_WINDOW
+    );
+    let status = agent.status().context("failed to run rbw-agent")?;
     if !status.success() {
         if let Some(code) = status.code() {
             if code != 23 {

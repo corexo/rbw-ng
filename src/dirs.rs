@@ -342,6 +342,7 @@ fn folder_name(profile: Option<&std::ffi::OsStr>) -> Result<String> {
 
 #[cfg(test)]
 mod test {
+    #[cfg(unix)]
     use super::*;
 
     #[cfg(unix)]

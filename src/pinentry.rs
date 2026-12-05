@@ -461,7 +461,8 @@ fn test_read_password() {
     }
 }
 
-#[cfg(test)]
+// the pinentry programs here are shell scripts
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

@@ -419,6 +419,7 @@ mod tests {
         assert_eq!(config.icons_url(), "https://vault.example.com/icons");
     }
 
+    #[cfg(unix)]
     #[test]
     fn saves_are_atomic_and_private() {
         use std::os::unix::fs::PermissionsExt as _;

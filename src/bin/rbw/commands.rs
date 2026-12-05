@@ -3590,6 +3590,7 @@ fn display_field(name: &str, field: Option<&str>, clipboard: bool) -> bool {
 mod test {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn the_agent_beside_rbw_is_found_through_links() {
         let dir = tempfile::tempdir().unwrap();

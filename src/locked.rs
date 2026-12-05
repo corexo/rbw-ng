@@ -84,6 +84,14 @@ impl Drop for Vec {
     fn drop(&mut self) {
         self.zero();
         self.data.as_mut().zeroize();
+        // Windows unlocks a whole page at once and then fails for the
+        // next secret on that page, which the guard takes for a bug in
+        // debug builds. The secret is zeroed by now either way.
+        #[cfg(windows)]
+        if let Some(lock) = self._lock.take() {
+            std::mem::forget(lock);
+            let _ = region::unlock(self.data.as_ptr(), self.data.capacity());
+        }
     }
 }
 

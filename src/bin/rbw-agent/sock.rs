@@ -152,7 +152,9 @@ pub fn listen() -> anyhow::Result<crate::listener::Listener> {
 
 #[cfg(test)]
 mod tests {
-    use super::{read_line, unparsable};
+    #[cfg(unix)]
+    use super::read_line;
+    use super::unparsable;
 
     #[cfg(unix)]
     #[tokio::test]

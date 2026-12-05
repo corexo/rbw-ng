@@ -729,6 +729,7 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_service_runs_rbws_own_agent_by_a_stable_path() {
         use std::os::unix::fs::{symlink, PermissionsExt as _};

@@ -2625,11 +2625,6 @@ fn run_agent() -> anyhow::Result<()> {
         .map(std::path::PathBuf::from)
         .or_else(own_agent)
         .unwrap_or_else(|| "rbw-agent".into());
-    // the agent gets copies of this program's input and output, which it
-    // keeps from the daemon it starts; the originals must not reach that
-    // daemon either, or whoever reads rbw's output waits for it forever
-    #[cfg(windows)]
-    rbw::windows::keep_stdio_private();
     let status = std::process::Command::new(agent_path)
         .status()
         .context("failed to run rbw-agent")?;

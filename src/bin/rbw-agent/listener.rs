@@ -21,6 +21,7 @@ impl Listener {
         tokio::net::UnixListener::from_std(listener).map(Self)
     }
 
+    #[allow(clippy::needless_pass_by_ref_mut)] // as on Windows
     pub async fn accept(&mut self) -> std::io::Result<Stream> {
         self.0.accept().await.map(|(stream, _)| stream)
     }

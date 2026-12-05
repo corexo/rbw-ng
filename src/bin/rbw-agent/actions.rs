@@ -722,6 +722,7 @@ pub async fn reload_config(
 // The socket stays until the agent exits: then the service, which rbw
 // loads, binds the path again.
 #[cfg(windows)]
+#[allow(clippy::unused_async)] // as on Unix
 pub async fn serve_service_socket(
     _sock: &mut crate::sock::Sock,
     _state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,

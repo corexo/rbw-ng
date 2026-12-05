@@ -321,6 +321,12 @@ fn folder_name(profile: Option<&std::ffi::OsStr>) -> Result<String> {
     if profile.contains(['\\', ':']) {
         return Err(invalid("RBW_PROFILE can't contain '\\' or ':'"));
     }
+    // Windows drops these from the end of a folder's name, which would
+    // then be another profile's
+    #[cfg(windows)]
+    if profile.ends_with(['.', ' ']) {
+        return Err(invalid("RBW_PROFILE can't end with '.' or ' '"));
+    }
     Ok(format!("rbw-{profile}"))
 }
 

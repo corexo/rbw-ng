@@ -20,9 +20,7 @@ pub fn describe(socket: &crate::listener::Stream) -> String {
     #[cfg(unix)]
     let pid = socket.peer_cred().ok().and_then(|cred| cred.pid());
     #[cfg(windows)]
-    let pid = rbw::windows::pipe_client(
-        std::os::windows::io::AsRawHandle::as_raw_handle(socket),
-    );
+    let pid = rbw::windows::pipe_client(socket);
     let Some(pid) = pid else {
         return "an unknown program".to_string();
     };

@@ -24,7 +24,11 @@ fn os_bytes(text: &std::ffi::OsStr) -> std::borrow::Cow<'_, [u8]> {
 
 #[cfg(windows)]
 fn os_string(bytes: Vec<u8>) -> std::ffi::OsString {
-    String::from_utf8_lossy(&bytes).into_owned().into()
+    String::from_utf8(bytes)
+        .unwrap_or_else(|e| {
+            String::from_utf8_lossy(e.as_bytes()).into_owned()
+        })
+        .into()
 }
 
 pub const VERSION: u32 = {

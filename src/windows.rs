@@ -2,7 +2,7 @@
 //! only this user's processes may use, and a few facts about processes.
 
 use std::os::windows::io::{
-    AsRawHandle as _, FromRawHandle as _, OwnedHandle, RawHandle,
+    AsRawHandle as _, FromRawHandle as _, OwnedHandle,
 };
 
 use windows_sys::Win32::{
@@ -20,10 +20,6 @@ use windows_sys::Win32::{
         SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
     },
     System::{
-        Console::{
-            GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE,
-            STD_OUTPUT_HANDLE,
-        },
         Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId},
         Threading::{
             GetCurrentProcess, OpenProcess, OpenProcessToken,
@@ -75,7 +71,10 @@ fn owned(handle: HANDLE) -> OwnedHandle {
 // Text that Windows allocated, which LocalFree frees.
 fn take_wide(text: *mut u16) -> String {
     // safety: Windows returned a NUL-terminated string
-    let len = unsafe { (0..).take_while(|&i| *text.add(i) != 0).count() };
+    let mut len = 0;
+    while unsafe { *text.add(len) } != 0 {
+        len += 1;
+    }
     let string = String::from_utf16_lossy(unsafe {
         std::slice::from_raw_parts(text, len)
     });
@@ -237,10 +236,14 @@ pub fn connect(pipe: &std::path::Path) -> std::io::Result<std::fs::File> {
 }
 
 /// The process on the other end of a pipe that this process serves.
-pub fn pipe_client(pipe: RawHandle) -> Option<u32> {
+pub fn pipe_client(
+    pipe: &impl std::os::windows::io::AsRawHandle,
+) -> Option<u32> {
     let mut pid = 0;
     // safety: pid is a valid place; a wrong handle only fails the call
-    (unsafe { GetNamedPipeClientProcessId(pipe, &raw mut pid) } != 0)
+    (unsafe {
+        GetNamedPipeClientProcessId(pipe.as_raw_handle(), &raw mut pid)
+    } != 0)
         .then_some(pid)
 }
 
@@ -278,15 +281,20 @@ pub fn wait_for_exit(pid: u32) {
     }
 }
 
-/// Keeps the programs this process starts from inheriting its input and
-/// output. A program that waits for the end of rbw's output would
-/// otherwise wait for the agent rbw started, which never exits.
-pub fn keep_stdio_private() {
-    for stream in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
-        // safety: plain calls; an invalid handle only fails the call
+/// Keeps the programs this process starts from inheriting anything it has
+/// open, but for what it gives them as their input and output.
+///
+/// The agent calls it before it starts its daemon: a program that waits for the end
+/// of rbw's output, or of its own that rbw inherited, would otherwise wait
+/// for the daemon, which never exits.
+pub fn keep_handles_private() {
+    // Windows numbers handles in fours from the lowest free one, and the
+    // agent has opened few by then; a number that is no handle only fails
+    for handle in (4..=0x1_0000).step_by(4) {
+        // safety: the call changes nothing but a flag of a valid handle
         unsafe {
             SetHandleInformation(
-                GetStdHandle(stream),
+                std::ptr::without_provenance_mut(handle),
                 HANDLE_FLAG_INHERIT,
                 0,
             );

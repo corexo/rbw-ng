@@ -27,7 +27,7 @@ pub fn daemonize(mode: Mode) -> anyhow::Result<Option<StartupAck>> {
                 .create(true)
                 .open(file)
         };
-        rbw::windows::keep_stdio_private();
+        rbw::windows::keep_handles_private();
         let mut agent = std::process::Command::new(
             std::env::current_exe()
                 .context("failed to find the agent's program")?,

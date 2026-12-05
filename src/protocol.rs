@@ -1,4 +1,31 @@
-use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
+// The bytes of text from the environment. Windows has none to give for text
+// that isn't Unicode, which goes through with its odd characters replaced.
+#[cfg(unix)]
+fn os_bytes(text: &std::ffi::OsStr) -> std::borrow::Cow<'_, [u8]> {
+    std::borrow::Cow::Borrowed(std::os::unix::ffi::OsStrExt::as_bytes(text))
+}
+
+#[cfg(unix)]
+fn os_string(bytes: Vec<u8>) -> std::ffi::OsString {
+    std::os::unix::ffi::OsStringExt::from_vec(bytes)
+}
+
+#[cfg(windows)]
+fn os_bytes(text: &std::ffi::OsStr) -> std::borrow::Cow<'_, [u8]> {
+    match text.to_string_lossy() {
+        std::borrow::Cow::Borrowed(text) => {
+            std::borrow::Cow::Borrowed(text.as_bytes())
+        }
+        std::borrow::Cow::Owned(text) => {
+            std::borrow::Cow::Owned(text.into_bytes())
+        }
+    }
+}
+
+#[cfg(windows)]
+fn os_string(bytes: Vec<u8>) -> std::ffi::OsString {
+    String::from_utf8_lossy(&bytes).into_owned().into()
+}
 
 pub const VERSION: u32 = {
     const fn unwrap(res: &Result<u32, std::num::ParseIntError>) -> u32 {
@@ -93,7 +120,7 @@ impl serde::Serialize for SerializableOsString {
     where
         S: serde::Serializer,
     {
-        serializer.serialize_str(&crate::base64::encode(self.0.as_bytes()))
+        serializer.serialize_str(&crate::base64::encode(os_bytes(&self.0)))
     }
 }
 
@@ -118,7 +145,7 @@ impl<'de> serde::Deserialize<'de> for SerializableOsString {
             where
                 E: serde::de::Error,
             {
-                Ok(SerializableOsString(std::ffi::OsString::from_vec(
+                Ok(SerializableOsString(os_string(
                     crate::base64::decode(s).map_err(|_| {
                         E::invalid_value(serde::de::Unexpected::Str(s), &self)
                     })?,

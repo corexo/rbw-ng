@@ -16,4 +16,6 @@ pub mod protocol;
 pub mod pwgen;
 pub mod totp;
 pub mod uri_match;
+#[cfg(windows)]
+pub mod windows;
 pub mod wordlist;

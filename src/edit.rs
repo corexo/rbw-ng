@@ -4,6 +4,20 @@ use std::io::{Read as _, Write as _};
 
 use is_terminal::IsTerminal as _;
 
+#[cfg(unix)]
+const DEFAULT_EDITOR: &str = "/usr/bin/vim";
+#[cfg(unix)]
+const SHELL: &str = "/bin/sh";
+#[cfg(unix)]
+const SHELL_RUN: &str = "-c";
+// notepad returns when its window closes, as an editor here must
+#[cfg(windows)]
+const DEFAULT_EDITOR: &str = "notepad.exe";
+#[cfg(windows)]
+const SHELL: &str = "cmd.exe";
+#[cfg(windows)]
+const SHELL_RUN: &str = "/C";
+
 pub fn edit(contents: &str, help: &str) -> Result<String> {
     if !std::io::stdin().is_terminal() {
         // directly read from piped content
@@ -16,7 +30,7 @@ pub fn edit(contents: &str, help: &str) -> Result<String> {
     let mut var = "VISUAL";
     let editor = std::env::var_os(var).unwrap_or_else(|| {
         var = "EDITOR";
-        std::env::var_os(var).unwrap_or_else(|| "/usr/bin/vim".into())
+        std::env::var_os(var).unwrap_or_else(|| DEFAULT_EDITOR.into())
     });
 
     let dir = tempfile::tempdir().unwrap();
@@ -34,8 +48,8 @@ pub fn edit(contents: &str, help: &str) -> Result<String> {
             file.as_os_str(),
         ]);
 
-        let editor_args = vec![std::ffi::OsString::from("-c"), cmdline];
-        (std::path::Path::new("/bin/sh"), editor_args)
+        let editor_args = vec![std::ffi::OsString::from(SHELL_RUN), cmdline];
+        (std::path::Path::new(SHELL), editor_args)
     } else {
         let editor = std::path::Path::new(&editor);
         let mut editor_args = vec![];

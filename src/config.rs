@@ -1,6 +1,9 @@
 use crate::prelude::*;
 
+#[cfg(windows)]
+use crate::windows::Mode as _;
 use std::io::{Read as _, Write as _};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};

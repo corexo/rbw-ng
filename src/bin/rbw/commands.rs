@@ -2651,7 +2651,8 @@ pub fn own_agent() -> Option<std::path::PathBuf> {
 
 fn agent_beside(exe: &std::path::Path) -> Option<std::path::PathBuf> {
     let exe = std::fs::canonicalize(exe).ok()?;
-    Some(exe.parent()?.join("rbw-agent")).filter(|agent| agent.is_file())
+    let name = format!("rbw-agent{}", std::env::consts::EXE_SUFFIX);
+    Some(exe.parent()?.join(name)).filter(|agent| agent.is_file())
 }
 
 fn check_config() -> anyhow::Result<()> {

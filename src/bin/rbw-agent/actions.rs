@@ -721,6 +721,15 @@ pub async fn reload_config(
 
 // The socket stays until the agent exits: then the service, which rbw
 // loads, binds the path again.
+#[cfg(windows)]
+pub async fn serve_service_socket(
+    _sock: &mut crate::sock::Sock,
+    _state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
+) -> anyhow::Result<()> {
+    anyhow::bail!("the agent can't run as a service on Windows")
+}
+
+#[cfg(unix)]
 pub async fn serve_service_socket(
     sock: &mut crate::sock::Sock,
     state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,

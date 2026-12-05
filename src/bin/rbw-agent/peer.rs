@@ -11,15 +11,25 @@
 const MAX_NAME_CHARS: usize = 64;
 
 // For example "ssh (pid 4242), started by git".
-pub fn describe(socket: &tokio::net::UnixStream) -> String {
-    let Some(pid) = socket.peer_cred().ok().and_then(|cred| cred.pid())
-    else {
+#[cfg(unix)]
+pub type Pid = libc::pid_t;
+#[cfg(windows)]
+pub type Pid = u32;
+
+pub fn describe(socket: &crate::listener::Stream) -> String {
+    #[cfg(unix)]
+    let pid = socket.peer_cred().ok().and_then(|cred| cred.pid());
+    #[cfg(windows)]
+    let pid = rbw::windows::pipe_client(
+        std::os::windows::io::AsRawHandle::as_raw_handle(socket),
+    );
+    let Some(pid) = pid else {
         return "an unknown program".to_string();
     };
     describe_pid(pid)
 }
 
-fn describe_pid(pid: libc::pid_t) -> String {
+fn describe_pid(pid: Pid) -> String {
     let Some((name, parent)) = process_info(pid) else {
         return format!("process {pid}");
     };
@@ -34,7 +44,8 @@ fn describe_pid(pid: libc::pid_t) -> String {
 }
 
 // The name of a running process, as the kernel has it.
-pub fn process_name(pid: libc::pid_t) -> Option<String> {
+#[cfg_attr(windows, allow(dead_code))]
+pub fn process_name(pid: Pid) -> Option<String> {
     process_info(pid).map(|(name, _)| name)
 }
 
@@ -74,7 +85,7 @@ fn is_invisible(c: char) -> bool {
 
 // Returns the process name and its parent pid.
 #[cfg(target_os = "macos")]
-fn process_info(pid: libc::pid_t) -> Option<(String, Option<libc::pid_t>)> {
+fn process_info(pid: Pid) -> Option<(String, Option<Pid>)> {
     let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::zeroed();
     let size =
         libc::c_int::try_from(std::mem::size_of::<libc::proc_bsdinfo>())
@@ -98,9 +109,7 @@ fn process_info(pid: libc::pid_t) -> Option<(String, Option<libc::pid_t>)> {
     let name = c_chars_to_string(&info.pbi_name)
         .filter(|name| !name.is_empty())
         .or_else(|| c_chars_to_string(&info.pbi_comm))?;
-    let parent = libc::pid_t::try_from(info.pbi_ppid)
-        .ok()
-        .filter(|&ppid| ppid > 1);
+    let parent = Pid::try_from(info.pbi_ppid).ok().filter(|&ppid| ppid > 1);
     Some((name, parent))
 }
 
@@ -116,7 +125,7 @@ fn c_chars_to_string(chars: &[libc::c_char]) -> Option<String> {
 
 // Returns the process name and its parent pid.
 #[cfg(target_os = "linux")]
-fn process_info(pid: libc::pid_t) -> Option<(String, Option<libc::pid_t>)> {
+fn process_info(pid: Pid) -> Option<(String, Option<Pid>)> {
     // the name and the parent come from one read of one file, so they
     // describe the same process even if the pid is reused meanwhile
     let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
@@ -126,7 +135,7 @@ fn process_info(pid: libc::pid_t) -> Option<(String, Option<libc::pid_t>)> {
 // Parses /proc/<pid>/stat: "<pid> (<comm>) <state> <ppid> ...". The name
 // can itself hold spaces and parentheses, so it ends at the last ')'.
 #[cfg(any(target_os = "linux", test))]
-fn parse_proc_stat(stat: &str) -> Option<(String, Option<libc::pid_t>)> {
+fn parse_proc_stat(stat: &str) -> Option<(String, Option<Pid>)> {
     let open = stat.find('(')?;
     let close = stat.rfind(')')?;
     let name = stat.get(open + 1..close)?.to_string();
@@ -134,16 +143,19 @@ fn parse_proc_stat(stat: &str) -> Option<(String, Option<libc::pid_t>)> {
     let _state = fields.next()?;
     // pid 1 (init) and pid 0 (the kernel) start everything, and naming them
     // would tell nothing
-    let parent = fields
-        .next()?
-        .parse::<libc::pid_t>()
-        .ok()
-        .filter(|&ppid| ppid > 1);
+    let parent = fields.next()?.parse::<Pid>().ok().filter(|&ppid| ppid > 1);
     Some((name, parent))
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn process_info(_pid: libc::pid_t) -> Option<(String, Option<libc::pid_t>)> {
+// shortcut: no parent on Windows, so prompts name the program alone;
+// upgrade with a process snapshot if "started by" is missed there
+#[cfg(windows)]
+fn process_info(pid: Pid) -> Option<(String, Option<Pid>)> {
+    rbw::windows::process_name(pid).map(|name| (name, None))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+fn process_info(_pid: Pid) -> Option<(String, Option<Pid>)> {
     None
 }
 
@@ -162,7 +174,7 @@ mod tests {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn own_process_is_described() {
-        let pid = libc::pid_t::try_from(std::process::id()).unwrap();
+        let pid = super::Pid::try_from(std::process::id()).unwrap();
         // the parent isn't checked: it is left out for pid 1, which the
         // tests can be in a container
         let (name, _) = super::process_info(pid).unwrap();
@@ -172,7 +184,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn own_process_description_names_the_parent() {
-        let pid = libc::pid_t::try_from(std::process::id()).unwrap();
+        let pid = super::Pid::try_from(std::process::id()).unwrap();
         let (name, parent) = super::process_info(pid).unwrap();
         if parent.is_none() {
             // run directly under pid 1, so there is no parent to name

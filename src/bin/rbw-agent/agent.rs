@@ -21,10 +21,10 @@ impl Agent {
 
     pub async fn run(
         self,
-        listener: tokio::net::UnixListener,
+        listener: crate::listener::Listener,
     ) -> anyhow::Result<()> {
         pub enum Event {
-            Request(std::io::Result<tokio::net::UnixStream>),
+            Request(std::io::Result<crate::listener::Stream>),
             Timeout(()),
             Logout(()),
             Sync(()),
@@ -48,9 +48,11 @@ impl Agent {
             .boxed();
 
         let mut stream = futures_util::stream::select_all([
-            tokio_stream::wrappers::UnixListenerStream::new(listener)
-                .map(Event::Request)
-                .boxed(),
+            futures_util::stream::unfold(listener, |mut listener| async {
+                Some((listener.accept().await, listener))
+            })
+            .map(Event::Request)
+            .boxed(),
             tokio_stream::wrappers::UnboundedReceiverStream::new(
                 self.timer_r,
             )

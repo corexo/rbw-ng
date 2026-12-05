@@ -16,6 +16,7 @@
     allow(dead_code)
 )]
 
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
 use anyhow::Context as _;
@@ -578,7 +579,11 @@ fn find_program(
 
 fn is_executable(path: &std::path::Path) -> bool {
     std::fs::metadata(path).is_ok_and(|metadata| {
-        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+        #[cfg(unix)]
+        let runs = metadata.permissions().mode() & 0o111 != 0;
+        #[cfg(windows)]
+        let runs = true;
+        metadata.is_file() && runs
     })
 }
 
@@ -601,6 +606,15 @@ fn check_pinentry(path: &std::ffi::OsStr) -> anyhow::Result<()> {
 }
 
 // The pid of the agent that holds the pid file lock, if one runs.
+#[cfg(windows)]
+fn running_agent() -> Option<u32> {
+    rbw::dirs::pid_file_is_locked()
+        .then(|| std::fs::read_to_string(rbw::dirs::pid_file()).ok())
+        .flatten()
+        .and_then(|pid| pid.trim().parse().ok())
+}
+
+#[cfg(unix)]
 fn running_agent() -> Option<u32> {
     let pidfile = std::fs::File::open(rbw::dirs::pid_file()).ok()?;
     match rustix::fs::flock(
@@ -625,6 +639,7 @@ fn write_file(path: &std::path::Path, contents: &str) -> anyhow::Result<()> {
         .with_context(|| format!("failed to write {}", path.display()))?;
     std::io::Write::write_all(&mut file, contents.as_bytes())
         .with_context(|| format!("failed to write {}", path.display()))?;
+    #[cfg(unix)]
     file.as_file()
         .set_permissions(std::fs::Permissions::from_mode(0o644))
         .with_context(|| format!("failed to write {}", path.display()))?;

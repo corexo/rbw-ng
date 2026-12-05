@@ -446,6 +446,9 @@ impl Db {
     // so the agent and the command line, which both read and write the db,
     // never see a partly written file.
     pub fn save(&self, server: &str, email: &str) -> Result<()> {
+        #[cfg(windows)]
+        use crate::windows::Mode as _;
+        #[cfg(unix)]
         use std::os::unix::fs::OpenOptionsExt as _;
 
         let file = crate::dirs::db_file(server, email);
@@ -482,6 +485,9 @@ impl Db {
 
     // See save.
     pub async fn save_async(&self, server: &str, email: &str) -> Result<()> {
+        #[cfg(windows)]
+        use crate::windows::Mode as _;
+
         let file = crate::dirs::db_file(server, email);
         let json = serde_json::to_string(self).map_err(|source| {
             Error::SaveDbJson {

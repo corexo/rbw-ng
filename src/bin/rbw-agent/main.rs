@@ -1,12 +1,18 @@
 use anyhow::Context as _;
 
 mod actions;
+#[cfg(unix)]
 mod activation;
 mod agent;
 #[cfg(target_os = "macos")]
 mod biometric;
+#[cfg(unix)]
+mod daemon;
+#[cfg(windows)]
+#[path = "daemon_windows.rs"]
 mod daemon;
 mod debugger;
+mod listener;
 mod notifications;
 mod peer;
 #[cfg(target_os = "macos")]
@@ -19,14 +25,25 @@ mod ssh_agent;
 mod state;
 mod timeout;
 
+#[cfg(unix)]
+use activation::Sockets;
+
+// No service manager hands the agent its sockets on Windows.
+#[cfg(windows)]
+#[derive(Default)]
+struct Sockets;
+
 async fn tokio_main(
     startup_ack: Option<crate::daemon::StartupAck>,
-    sockets: crate::activation::Sockets,
+    sockets: Sockets,
 ) -> anyhow::Result<()> {
+    #[cfg(unix)]
     let listener = match sockets.control {
-        Some(listener) => tokio::net::UnixListener::from_std(listener)?,
+        Some(listener) => crate::listener::Listener::from_std(listener)?,
         None => crate::sock::listen()?,
     };
+    #[cfg(windows)]
+    let (listener, Sockets) = (crate::sock::listen()?, sockets);
 
     if let Some(startup_ack) = startup_ack {
         startup_ack.ack()?;
@@ -80,7 +97,11 @@ async fn tokio_main(
 
     let ssh_agent = crate::ssh_agent::SshAgent::new(state.clone());
 
-    tokio::try_join!(agent.run(listener), ssh_agent.run(sockets.ssh))?;
+    #[cfg(unix)]
+    let ssh_agent = ssh_agent.run(sockets.ssh);
+    #[cfg(windows)]
+    let ssh_agent = ssh_agent.run();
+    tokio::try_join!(agent.run(listener), ssh_agent)?;
 
     Ok(())
 }
@@ -113,11 +134,19 @@ fn real_main() -> anyhow::Result<()> {
 
     let mode = daemon::Mode::from_args();
     // before any thread starts
+    #[cfg(unix)]
     let sockets = if mode == daemon::Mode::Service {
         crate::activation::take()?
     } else {
-        crate::activation::Sockets::default()
+        Sockets::default()
     };
+    #[cfg(windows)]
+    let sockets = Sockets;
+    #[cfg(windows)]
+    anyhow::ensure!(
+        mode != daemon::Mode::Service,
+        "--service isn't supported on Windows"
+    );
 
     if mode != daemon::Mode::Service && crate::sock::answers() {
         // the code rbw takes for an agent that already runs

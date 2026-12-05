@@ -18,6 +18,16 @@ impl SshAgent {
     // Serves the sockets the service manager passed, and the usual socket
     // unless one of those is already at its path: systemd's socket unit
     // opens it there, while launchd's socket has a path of its own.
+    #[cfg(windows)]
+    pub async fn run(self) -> anyhow::Result<()> {
+        let listener = crate::listener::Listener::bind(
+            &rbw::dirs::ssh_agent_socket_file(),
+        )?;
+        ssh_agent_lib::agent::listen(listener, self).await?;
+        Ok(())
+    }
+
+    #[cfg(unix)]
     pub async fn run(
         self,
         activated: Vec<std::os::unix::net::UnixListener>,
@@ -49,10 +59,15 @@ impl SshAgent {
     }
 }
 
-impl ssh_agent_lib::agent::Agent<tokio::net::UnixListener> for SshAgent {
+#[cfg(unix)]
+type SshListener = tokio::net::UnixListener;
+#[cfg(windows)]
+type SshListener = crate::listener::Listener;
+
+impl ssh_agent_lib::agent::Agent<SshListener> for SshAgent {
     fn new_session(
         &mut self,
-        socket: &tokio::net::UnixStream,
+        socket: &crate::listener::Stream,
     ) -> impl ssh_agent_lib::agent::Session {
         SshSession {
             state: self.state.clone(),

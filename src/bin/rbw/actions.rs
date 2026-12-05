@@ -1,4 +1,4 @@
-use std::{io::Read as _, os::unix::ffi::OsStringExt as _};
+use std::io::Read as _;
 
 pub fn register() -> anyhow::Result<()> {
     simple_action(rbw::protocol::Action::Register)
@@ -56,9 +56,9 @@ pub fn quit() -> anyhow::Result<()> {
             let pidfile = rbw::dirs::pid_file();
             let mut pid = String::new();
             std::fs::File::open(pidfile)?.read_to_string(&mut pid)?;
-            let Some(pid) =
-                rustix::process::Pid::from_raw(pid.trim_end().parse()?)
-            else {
+            let pid = pid.trim_end().parse()?;
+            #[cfg(unix)]
+            let Some(pid) = rustix::process::Pid::from_raw(pid) else {
                 anyhow::bail!("failed to read pid from pidfile");
             };
             sock.send(&rbw::protocol::Request::new(
@@ -343,6 +343,10 @@ fn connect() -> anyhow::Result<crate::sock::Sock> {
     })
 }
 
+#[cfg(windows)]
+use rbw::windows::wait_for_exit;
+
+#[cfg(unix)]
 fn wait_for_exit(pid: rustix::process::Pid) {
     loop {
         if rustix::process::test_kill_process(pid).is_err() {
@@ -353,7 +357,10 @@ fn wait_for_exit(pid: rustix::process::Pid) {
 }
 
 fn get_environment() -> rbw::protocol::Environment {
-    let tty = std::env::var_os("RBW_TTY").or_else(|| {
+    let tty = std::env::var_os("RBW_TTY");
+    #[cfg(unix)]
+    let tty = tty.or_else(|| {
+        use std::os::unix::ffi::OsStringExt as _;
         rustix::termios::ttyname(std::io::stdin(), vec![])
             .ok()
             .map(|p| std::ffi::OsString::from_vec(p.as_bytes().to_vec()))

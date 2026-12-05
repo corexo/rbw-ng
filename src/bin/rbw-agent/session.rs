@@ -124,7 +124,10 @@ pub fn save(wrapped: &Wrapped) -> anyhow::Result<()> {
 // leaves half a key. The new file's name is unique to the process and the
 // save, so that two saves at once don't write into the same file.
 fn save_to(file: &std::path::Path, json: &[u8]) -> std::io::Result<()> {
+    #[cfg(windows)]
+    use rbw::windows::Mode as _;
     use std::io::Write as _;
+    #[cfg(unix)]
     use std::os::unix::fs::OpenOptionsExt as _;
 
     static COUNTER: std::sync::atomic::AtomicU64 =

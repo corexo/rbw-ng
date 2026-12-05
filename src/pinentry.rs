@@ -253,6 +253,14 @@ pub fn assuan_escape(text: &str) -> String {
 
 // Whether the path is still a terminal that can be opened. Opened without
 // blocking and without becoming our controlling terminal.
+// shortcut: Windows has no terminal paths, so pinentry never gets one
+// there; its dialog needs none.
+#[cfg(windows)]
+fn tty_is_usable(_tty: &std::ffi::OsStr) -> bool {
+    false
+}
+
+#[cfg(unix)]
 fn tty_is_usable(tty: &std::ffi::OsStr) -> bool {
     use std::os::unix::fs::OpenOptionsExt as _;
 

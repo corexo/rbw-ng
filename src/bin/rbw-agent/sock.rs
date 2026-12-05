@@ -1,10 +1,10 @@
 use anyhow::Context as _;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
-pub struct Sock(tokio::net::UnixStream);
+pub struct Sock(crate::listener::Stream);
 
 impl Sock {
-    pub fn new(s: tokio::net::UnixStream) -> Self {
+    pub fn new(s: crate::listener::Stream) -> Self {
         Self(s)
     }
 
@@ -46,7 +46,7 @@ impl Sock {
 // once it is parsed: requests carry master passwords and secrets. The
 // buffer grows by hand, so that a move leaves no copy behind.
 async fn read_line(
-    sock: &mut tokio::net::UnixStream,
+    sock: &mut crate::listener::Stream,
 ) -> std::io::Result<zeroize::Zeroizing<Vec<u8>>> {
     let mut line = zeroize::Zeroizing::new(Vec::with_capacity(4096));
     let mut chunk = zeroize::Zeroizing::new([0; 4096]);
@@ -103,16 +103,24 @@ fn unparsable(line: &[u8], error: &serde_json::Error) -> String {
 pub fn answers() -> bool {
     use std::io::{BufRead as _, Write as _};
 
-    let Ok(mut sock) =
-        std::os::unix::net::UnixStream::connect(rbw::dirs::socket_file())
-    else {
+    #[cfg(unix)]
+    let sock =
+        std::os::unix::net::UnixStream::connect(rbw::dirs::socket_file());
+    #[cfg(windows)]
+    let sock = rbw::windows::connect(&rbw::dirs::socket_file());
+    let Ok(mut sock) = sock else {
         return false;
     };
-    let timeout = Some(std::time::Duration::from_secs(5));
-    if sock.set_read_timeout(timeout).is_err()
-        || sock.set_write_timeout(timeout).is_err()
+    // shortcut: no timeout on Windows, where a pipe that exists is an
+    // agent's, which answers; upgrade if one is ever seen to hang here
+    #[cfg(unix)]
     {
-        return false;
+        let timeout = Some(std::time::Duration::from_secs(5));
+        if sock.set_read_timeout(timeout).is_err()
+            || sock.set_write_timeout(timeout).is_err()
+        {
+            return false;
+        }
     }
     let request = rbw::protocol::Request::new(
         rbw::protocol::Environment::from_process(),
@@ -131,11 +139,12 @@ pub fn answers() -> bool {
         .is_ok_and(|len| len > 0)
 }
 
-pub fn listen() -> anyhow::Result<tokio::net::UnixListener> {
+pub fn listen() -> anyhow::Result<crate::listener::Listener> {
     let path = rbw::dirs::socket_file();
     // if the socket already doesn't exist, that's fine
+    #[cfg(unix)]
     let _ = std::fs::remove_file(&path);
-    let sock = tokio::net::UnixListener::bind(&path)
+    let sock = crate::listener::Listener::bind(&path)
         .context("failed to listen on socket")?;
     log::debug!("listening on socket {}", path.to_string_lossy());
     Ok(sock)
@@ -145,6 +154,7 @@ pub fn listen() -> anyhow::Result<tokio::net::UnixListener> {
 mod tests {
     use super::{read_line, unparsable};
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn requests_are_read_to_their_line_break() {
         use tokio::io::AsyncWriteExt as _;

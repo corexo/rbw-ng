@@ -1,5 +1,6 @@
 use crate::prelude::*;
 
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 
 pub fn make_all() -> Result<()> {
@@ -10,6 +11,20 @@ pub fn make_all() -> Result<()> {
     Ok(())
 }
 
+// Windows has no modes: the folders inherit the access list of the user's
+// own folder, which keeps other users out.
+#[cfg(windows)]
+fn create_dir_all_with_permissions(
+    path: &std::path::Path,
+    _mode: u32,
+) -> Result<()> {
+    std::fs::create_dir_all(path).map_err(|source| Error::CreateDirectory {
+        source,
+        file: path.to_path_buf(),
+    })
+}
+
+#[cfg(unix)]
 fn create_dir_all_with_permissions(
     path: &std::path::Path,
     mode: u32,
@@ -40,6 +55,15 @@ pub fn config_file() -> std::path::PathBuf {
 
 const INVALID_PATH: &percent_encoding::AsciiSet =
     &percent_encoding::CONTROLS.add(b'/').add(b'%').add(b':');
+#[cfg(windows)]
+const INVALID_NAME: &percent_encoding::AsciiSet = &INVALID_PATH
+    .add(b'\\')
+    .add(b'*')
+    .add(b'?')
+    .add(b'"')
+    .add(b'<')
+    .add(b'>')
+    .add(b'|');
 pub fn db_file(server: &str, email: &str) -> std::path::PathBuf {
     db_file_in(&cache_dir(), server, email)
 }
@@ -52,7 +76,16 @@ fn db_file_in(
     let server =
         percent_encoding::percent_encode(server.as_bytes(), INVALID_PATH)
             .to_string();
-    cache_dir.join(format!("{server}:{email}.json"))
+    #[cfg(unix)]
+    let name = format!("{server}:{email}.json");
+    // Windows file names can't have a colon, nor some of what an email
+    // address can
+    #[cfg(windows)]
+    let name = format!(
+        "{server}%3A{}.json",
+        percent_encoding::percent_encode(email.as_bytes(), INVALID_NAME)
+    );
+    cache_dir.join(name)
 }
 
 // The db and the agent's socket of a profile that profiles() lists, which
@@ -70,11 +103,39 @@ pub fn profile_socket_file(
     profile: Option<&str>,
 ) -> Result<std::path::PathBuf> {
     let folder = folder_name(profile.map(std::ffi::OsStr::new))?;
-    Ok(runtime_dir_of(&folder).join("socket"))
+    Ok(socket_file_of(&folder))
 }
 
 pub fn pid_file() -> std::path::PathBuf {
     runtime_dir().join("pidfile")
+}
+
+// On Windows a locked file can't be read by others, so the agent that
+// runs holds this one open instead, shared with nobody, and the pid file
+// stays readable.
+#[cfg(windows)]
+pub fn pid_lock_file() -> std::path::PathBuf {
+    runtime_dir().join("pidfile.lock")
+}
+
+/// Opens the lock file for this process alone. Fails while another has it.
+#[cfg(windows)]
+pub fn lock_pid_file() -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .open(pid_lock_file())
+}
+
+/// Whether an agent holds the lock file.
+#[cfg(windows)]
+pub fn pid_file_is_locked() -> bool {
+    // ERROR_SHARING_VIOLATION
+    lock_pid_file().is_err_and(|e| e.raw_os_error() == Some(32))
 }
 
 pub fn agent_stdout_file() -> std::path::PathBuf {
@@ -96,11 +157,36 @@ pub fn session_file() -> std::path::PathBuf {
 }
 
 pub fn socket_file() -> std::path::PathBuf {
-    runtime_dir().join("socket")
+    socket_file_of(&profile())
 }
 
+#[cfg(unix)]
+fn socket_file_of(folder: &str) -> std::path::PathBuf {
+    runtime_dir_of(folder).join("socket")
+}
+
+#[cfg(unix)]
 pub fn ssh_agent_socket_file() -> std::path::PathBuf {
     runtime_dir().join("ssh-agent-socket")
+}
+
+// On Windows the agent listens on named pipes, as the SSH programs there
+// expect. Their names are shared by every user of the computer, so the
+// user's SID is part of them.
+#[cfg(windows)]
+fn pipe(folder: &str, name: &str) -> std::path::PathBuf {
+    let user = crate::windows::user().unwrap_or_default();
+    format!(r"\\.\pipe\{folder}-{user}-{name}").into()
+}
+
+#[cfg(windows)]
+fn socket_file_of(folder: &str) -> std::path::PathBuf {
+    pipe(folder, "socket")
+}
+
+#[cfg(windows)]
+pub fn ssh_agent_socket_file() -> std::path::PathBuf {
+    pipe(&profile(), "ssh-agent-socket")
 }
 
 // The SSH socket that launchd holds for the macOS service. launchd creates it
@@ -175,6 +261,9 @@ fn runtime_dir() -> std::path::PathBuf {
 fn runtime_dir_of(folder: &str) -> std::path::PathBuf {
     let project_dirs =
         directories::ProjectDirs::from("", "", folder).unwrap();
+    #[cfg(windows)]
+    return project_dirs.data_local_dir().join("run");
+    #[cfg(unix)]
     project_dirs.runtime_dir().map_or_else(
         || {
             format!(
@@ -216,6 +305,11 @@ fn folder_name(profile: Option<&std::ffi::OsStr>) -> Result<String> {
     if profile.contains('/') {
         return Err(invalid("RBW_PROFILE can't contain '/'"));
     }
+    // also a path separator there, and the folder is part of a pipe's name
+    #[cfg(windows)]
+    if profile.contains(['\\', ':']) {
+        return Err(invalid("RBW_PROFILE can't contain '\\' or ':'"));
+    }
     Ok(format!("rbw-{profile}"))
 }
 
@@ -223,6 +317,7 @@ fn folder_name(profile: Option<&std::ffi::OsStr>) -> Result<String> {
 mod test {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn other_profiles_have_their_own_db_and_socket() {
         let socket = profile_socket_file(Some("work")).unwrap();
@@ -241,6 +336,7 @@ mod test {
         assert!(profile_db_file(Some("a/b"), "default", "me@x").is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn profiles_stay_in_their_own_folders() {
         use std::os::unix::ffi::OsStrExt as _;

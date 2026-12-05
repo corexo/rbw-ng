@@ -2,7 +2,13 @@ use std::io::{BufRead as _, Write as _};
 
 use anyhow::Context as _;
 
-pub struct Sock(std::os::unix::net::UnixStream);
+#[cfg(unix)]
+type Stream = std::os::unix::net::UnixStream;
+// a named pipe
+#[cfg(windows)]
+type Stream = std::fs::File;
+
+pub struct Sock(Stream);
 
 impl Sock {
     // not returning anyhow::Result here because we want to be able to handle
@@ -13,7 +19,11 @@ impl Sock {
 
     // The agent of another profile.
     pub fn connect_to(socket: &std::path::Path) -> std::io::Result<Self> {
-        Ok(Self(std::os::unix::net::UnixStream::connect(socket)?))
+        #[cfg(unix)]
+        let stream = Stream::connect(socket)?;
+        #[cfg(windows)]
+        let stream = rbw::windows::connect(socket)?;
+        Ok(Self(stream))
     }
 
     pub fn send(

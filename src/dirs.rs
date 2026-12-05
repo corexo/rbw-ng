@@ -199,8 +199,16 @@ pub fn service_ssh_agent_socket_file() -> std::path::PathBuf {
 // Every profile on this computer that has a configuration, with its
 // configuration file. The default profile has no name.
 pub fn profiles() -> Vec<(Option<String>, std::path::PathBuf)> {
-    let Some(entries) = config_dir()
-        .parent()
+    // Windows gives each profile one folder, with the configuration's
+    // folder in it
+    let folder = config_dir();
+    #[cfg(windows)]
+    let folder = folder.parent().map(std::path::Path::to_path_buf);
+    #[cfg(unix)]
+    let folder = Some(folder);
+    let Some(entries) = folder
+        .as_deref()
+        .and_then(std::path::Path::parent)
         .and_then(|parent| std::fs::read_dir(parent).ok())
     else {
         return vec![];
@@ -216,6 +224,9 @@ pub fn profiles() -> Vec<(Option<String>, std::path::PathBuf)> {
                 }
                 _ => return None,
             };
+            #[cfg(windows)]
+            let config = entry.path().join("config").join("config.json");
+            #[cfg(unix)]
             let config = entry.path().join("config.json");
             config.is_file().then_some((profile, config))
         })

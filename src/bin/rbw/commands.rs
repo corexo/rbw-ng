@@ -2635,6 +2635,9 @@ fn run_agent() -> anyhow::Result<()> {
         .or_else(own_agent)
         .unwrap_or_else(|| "rbw-agent".into());
     let mut agent = std::process::Command::new(agent_path);
+    // the session key that unlocks this call stays out of the agent, which
+    // outlives it
+    agent.env_remove("RBW_SESSION");
     // an rbw that an app runs has no console, and Windows would open one,
     // in a window, for the agent
     #[cfg(windows)]

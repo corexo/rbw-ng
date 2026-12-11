@@ -2519,9 +2519,9 @@ pub fn history(
     Ok(())
 }
 
-pub fn lock() -> anyhow::Result<()> {
+pub fn lock(keep_session: bool) -> anyhow::Result<()> {
     ensure_agent()?;
-    crate::actions::lock()?;
+    crate::actions::lock(keep_session)?;
 
     Ok(())
 }

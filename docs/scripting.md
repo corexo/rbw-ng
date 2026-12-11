@@ -144,9 +144,14 @@ that encrypted copy, in the profile's data folder. Your program keeps the
 session key, for example behind Touch ID. `RBW_SESSION` is only read while the
 vault is locked.
 
+`rbw unlock --session` without `--password-stdin` makes a new session for
+the vault while it is unlocked, without the master password, and fails with
+`locked` while it is locked.
+
 A session ends when:
 
-* `rbw lock` or `rbw purge` runs;
+* `rbw lock` or `rbw purge` runs, unless it is `rbw lock --keep-session`,
+  which locks the vault and keeps the session;
 * a new `--session` replaces it;
 * the master password changes.
 

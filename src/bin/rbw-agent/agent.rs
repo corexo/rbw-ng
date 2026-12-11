@@ -301,6 +301,15 @@ async fn handle_request(
             crate::scripted::forget_session(sock).await?;
             false
         }
+        rbw::protocol::Action::LockKeepSession => {
+            state.lock().await.clear();
+            sock.send(&rbw::protocol::Response::Ack).await?;
+            false
+        }
+        rbw::protocol::Action::NewSession => {
+            crate::scripted::session_now(sock, state.clone()).await?;
+            false
+        }
         rbw::protocol::Action::Quit => std::process::exit(0),
         rbw::protocol::Action::Version => {
             crate::actions::version(sock).await?;

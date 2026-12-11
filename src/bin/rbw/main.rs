@@ -421,7 +421,14 @@ enum Opt {
     },
 
     #[command(about = "Lock the password database")]
-    Lock,
+    Lock {
+        #[arg(
+            long,
+            help = "Keep the session, so that RBW_SESSION unlocks the \
+                vault again"
+        )]
+        keep_session: bool,
+    },
 
     #[command(about = "Remove the local copy of the password database")]
     Purge {
@@ -601,7 +608,7 @@ impl Opt {
             Self::Edit { .. } => "edit".to_string(),
             Self::Remove { .. } => "remove".to_string(),
             Self::History { .. } => "history".to_string(),
-            Self::Lock => "lock".to_string(),
+            Self::Lock { .. } => "lock".to_string(),
             Self::Purge { .. } => "purge".to_string(),
             Self::Profiles { .. } => "profiles".to_string(),
             Self::StopAgent => "stop-agent".to_string(),
@@ -961,7 +968,7 @@ fn run(opt: Opt) -> anyhow::Result<()> {
             find_args.folder.as_deref(),
             find_args.ignorecase,
         ),
-        Opt::Lock => commands::lock(),
+        Opt::Lock { keep_session } => commands::lock(keep_session),
         Opt::Purge { all } => commands::purge(all),
         Opt::Profiles { json, status } => commands::profiles(json, status),
         Opt::StopAgent => commands::stop_agent(),

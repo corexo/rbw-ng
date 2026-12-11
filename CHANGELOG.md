@@ -7,6 +7,9 @@
 * `rbw item list|get|create|edit` read and save a login's passkeys, in
   `login.fido2Credentials`. An edit without the key keeps them; an empty list,
   which used to keep them, now removes them.
+* `rbw lock --keep-session` locks and keeps the session, and
+  `rbw unlock --session` without `--password-stdin` makes a session for the
+  unlocked vault, so that a program can unlock again with a PIN of its own.
 
 ## [1.19.0] - 2026-11-26
 

@@ -360,6 +360,19 @@ pub async fn unlock_session(
     sock.send(&rbw::protocol::Response::Ack).await
 }
 
+// A session for the vault unlocked now, without the master password: the
+// caller could read the vault anyway.
+pub async fn session_now(
+    sock: &mut crate::sock::Sock,
+    state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
+) -> anyhow::Result<()> {
+    if state.lock().await.needs_unlock() {
+        return Err(coded(ErrorCode::Locked, "the vault is locked"));
+    }
+    let session = new_session(&state, true).await?;
+    respond(sock, session).await
+}
+
 pub async fn forget_session(
     sock: &mut crate::sock::Sock,
 ) -> anyhow::Result<()> {

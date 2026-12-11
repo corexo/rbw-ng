@@ -280,6 +280,11 @@ pub enum Action {
         session: Secret,
     },
     ForgetSession,
+    // Lock, but keep the session, which unlocks the vault again later
+    LockKeepSession,
+    // A new session for the vault, which must be unlocked, replacing the
+    // earlier one; answered with Response::Session
+    NewSession,
     // Unlock with Touch ID only, failing instead of asking for the master
     // password
     UnlockTouchId,

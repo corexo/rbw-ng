@@ -167,7 +167,13 @@ pub fn unlock(
     }
     if !password_stdin {
         if session {
-            anyhow::bail!("--session needs --password-stdin");
+            // a new session for the vault unlocked now
+            crate::commands::ensure_agent()?;
+            if !logged_in() {
+                return Err(coded(ErrorCode::NotLoggedIn, "not logged in"));
+            }
+            print_session(crate::actions::new_session()?);
+            return Ok(());
         }
         return crate::commands::unlock();
     }

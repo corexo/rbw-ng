@@ -46,8 +46,16 @@ pub fn sync() -> anyhow::Result<()> {
     simple_action(rbw::protocol::Action::Sync)
 }
 
-pub fn lock() -> anyhow::Result<()> {
-    simple_action(rbw::protocol::Action::Lock)
+pub fn lock(keep_session: bool) -> anyhow::Result<()> {
+    simple_action(if keep_session {
+        rbw::protocol::Action::LockKeepSession
+    } else {
+        rbw::protocol::Action::Lock
+    })
+}
+
+pub fn new_session() -> anyhow::Result<Option<rbw::protocol::Secret>> {
+    session_action(rbw::protocol::Action::NewSession)
 }
 
 pub fn quit() -> anyhow::Result<()> {

@@ -832,7 +832,7 @@ def scenario(server, password):
               error["code"] == "conflict", str(error))
         rbw.fails("item", "edit", item_id, env=quiet, needle="another id",
                   stdin=json.dumps({**again, "id": mail["id"]}))
-        rbw.fails("item", "create", env=quiet, needle="passkeys aren't supported",
+        rbw.fails("item", "create", env=quiet, needle="isn't a Bitwarden item",
                   stdin=json.dumps({"type": 1, "name": "x", "login": {"fido2Credentials": [{}]}}))
 
         rbw.stop()
@@ -861,6 +861,17 @@ def scenario(server, password):
         rbw.fails("item", "list", env={**quiet, "RBW_SESSION": newer},
                   needle="the session key is invalid")
         check("a new session replaces the old one", True)
+        rbw.run("unlock", "--password-stdin", env=quiet, stdin=password)
+        quick = rbw.run("unlock", "--session", env=quiet).stdout.strip()
+        check("unlock --session alone makes a session for the unlocked vault",
+              len(base64.b64decode(quick)) == 64)
+        rbw.run("lock", "--keep-session")
+        check("lock --keep-session locks", rbw.json("status", "--json")["status"] == "locked")
+        listed = rbw.json("item", "list", env={**quiet, "RBW_SESSION": quick})
+        check("lock --keep-session keeps the session", any(i["id"] == item_id for i in listed))
+        rbw.run("lock")
+        check("unlock --session alone wants the vault unlocked",
+              rbw.error("unlock", "--session")["code"] == "locked")
         rbw.run("unlock", "--password-stdin", env=quiet, stdin=password)
         rbw.run("config", "set", "lock_timeout", "2")
         check("a new lock timeout doesn't lock",

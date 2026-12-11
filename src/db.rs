@@ -40,7 +40,8 @@ impl Entry {
 
     // The encrypted values that an entry with master password reprompt
     // keeps closed: all but its name and what a list shows of it (a login's
-    // username and addresses, a card's brand, an identity's title and names,
+    // username, addresses and passkeys without their private key, a card's
+    // brand, an identity's title and names,
     // an SSH key's public key and fingerprint). The official clients show
     // no more of such an entry before the password.
     pub fn protected_values(&self) -> Vec<&str> {
@@ -59,7 +60,16 @@ impl Entry {
                 password,
                 totp,
                 uris: _,
-            } => values.extend([password.as_deref(), totp.as_deref()]),
+                passkeys,
+            } => {
+                values.extend([password.as_deref(), totp.as_deref()]);
+                values.extend(
+                    passkeys
+                        .iter()
+                        .flatten()
+                        .map(|passkey| passkey.key_value.as_deref()),
+                );
+            }
             EntryData::Card {
                 cardholder_name,
                 number,
@@ -237,6 +247,10 @@ pub enum EntryData {
         password: Option<String>,
         totp: Option<String>,
         uris: Vec<Uri>,
+        // None if unknown: in a db from before passkeys were read, until
+        // the next sync. In an edit, None keeps the ones on the server.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        passkeys: Option<Vec<Passkey>>,
     },
     Card {
         cardholder_name: Option<String>,
@@ -271,6 +285,55 @@ pub enum EntryData {
         public_key: Option<String>,
         fingerprint: Option<String>,
     },
+}
+
+// A login's passkey, with the names Bitwarden gives its values. All are
+// encrypted but the creation date.
+#[derive(
+    serde::Serialize, serde::Deserialize, Debug, Default, Clone, Eq, PartialEq,
+)]
+#[serde(rename_all = "camelCase")]
+pub struct Passkey {
+    pub credential_id: Option<String>,
+    pub key_type: Option<String>,
+    pub key_algorithm: Option<String>,
+    pub key_curve: Option<String>,
+    // the private key
+    pub key_value: Option<String>,
+    pub rp_id: Option<String>,
+    pub user_handle: Option<String>,
+    pub user_name: Option<String>,
+    pub counter: Option<String>,
+    pub rp_name: Option<String>,
+    pub user_display_name: Option<String>,
+    pub discoverable: Option<String>,
+    pub creation_date: Option<String>,
+}
+
+impl Passkey {
+    // The encrypted values by their names in Bitwarden's format, the
+    // private key only with secrets.
+    pub fn values(
+        &self,
+        secrets: bool,
+    ) -> impl Iterator<Item = (&'static str, Option<&str>)> {
+        [
+            ("credentialId", &self.credential_id),
+            ("keyType", &self.key_type),
+            ("keyAlgorithm", &self.key_algorithm),
+            ("keyCurve", &self.key_curve),
+            ("rpId", &self.rp_id),
+            ("userHandle", &self.user_handle),
+            ("userName", &self.user_name),
+            ("counter", &self.counter),
+            ("rpName", &self.rp_name),
+            ("userDisplayName", &self.user_display_name),
+            ("discoverable", &self.discoverable),
+        ]
+        .into_iter()
+        .chain(secrets.then_some(("keyValue", &self.key_value)))
+        .map(|(name, value)| (name, value.as_deref()))
+    }
 }
 
 #[derive(

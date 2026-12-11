@@ -82,6 +82,7 @@ fn item_json(
             password,
             totp,
             uris,
+            passkeys,
         } => {
             let uris: Vec<_> = uris
                 .iter()
@@ -101,6 +102,23 @@ fn item_json(
                 login["password"] = json!(open(entry, password.as_deref()));
                 login["totp"] = json!(open(entry, totp.as_deref()));
             }
+            login["fido2Credentials"] = passkeys
+                .iter()
+                .flatten()
+                .map(|passkey| {
+                    let mut json: serde_json::Map<_, _> = passkey
+                        .values(secrets)
+                        .map(|(name, value)| {
+                            (name.to_string(), json!(open(entry, value)))
+                        })
+                        .collect();
+                    json.insert(
+                        "creationDate".to_string(),
+                        json!(passkey.creation_date),
+                    );
+                    Value::Object(json)
+                })
+                .collect();
             item["login"] = login;
         }
         rbw::db::EntryData::SecureNote => {
@@ -215,6 +233,7 @@ fn collect_entry_cipherstrings<'a>(
             password,
             totp,
             uris,
+            passkeys,
         } => {
             for uri in uris {
                 push(Some(&uri.uri));
@@ -223,6 +242,11 @@ fn collect_entry_cipherstrings<'a>(
             if secrets {
                 push(password.as_deref());
                 push(totp.as_deref());
+            }
+            for passkey in passkeys.iter().flatten() {
+                for (_, value) in passkey.values(secrets) {
+                    push(value);
+                }
             }
         }
         rbw::db::EntryData::SecureNote => {}
@@ -569,7 +593,45 @@ struct LoginIn {
     password: Option<String>,
     totp: Option<String>,
     uris: Option<Vec<UriIn>>,
-    fido2_credentials: Option<Vec<Value>>,
+    // missing: unchanged by an edit
+    fido2_credentials: Option<Vec<PasskeyIn>>,
+}
+
+#[derive(serde::Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+struct PasskeyIn {
+    credential_id: String,
+    key_type: String,
+    key_algorithm: String,
+    key_curve: String,
+    key_value: String,
+    rp_id: String,
+    user_handle: Option<String>,
+    user_name: Option<String>,
+    counter: String,
+    rp_name: Option<String>,
+    user_display_name: Option<String>,
+    discoverable: String,
+    creation_date: String,
+}
+
+impl PasskeyIn {
+    // an empty value would be saved as null, and the passkey be lost
+    fn incomplete(&self) -> bool {
+        [
+            &self.credential_id,
+            &self.key_type,
+            &self.key_algorithm,
+            &self.key_curve,
+            &self.key_value,
+            &self.rp_id,
+            &self.counter,
+            &self.discoverable,
+            &self.creation_date,
+        ]
+        .into_iter()
+        .any(String::is_empty)
+    }
 }
 
 #[derive(serde::Deserialize, Debug, Default)]
@@ -677,11 +739,11 @@ fn read_item(input: &str) -> anyhow::Result<ItemIn> {
         .login
         .as_ref()
         .and_then(|login| login.fido2_credentials.as_ref())
-        .is_some_and(|credentials| !credentials.is_empty())
+        .is_some_and(|passkeys| passkeys.iter().any(PasskeyIn::incomplete))
     {
         return Err(coded(
-            ErrorCode::Unsupported,
-            "passkeys aren't supported yet",
+            ErrorCode::InvalidInput,
+            "a passkey of the item lacks a value",
         ));
     }
     match item.ty {
@@ -758,6 +820,34 @@ fn encrypt_uris(
         .collect()
 }
 
+fn encrypt_passkeys(
+    passkeys: &[PasskeyIn],
+    entry: Option<&rbw::db::Entry>,
+) -> anyhow::Result<Vec<rbw::db::Passkey>> {
+    let value = |value: &str| encrypt(Some(value), entry);
+    let optional = |value: &Option<String>| encrypt(value.as_deref(), entry);
+    passkeys
+        .iter()
+        .map(|passkey| {
+            Ok(rbw::db::Passkey {
+                credential_id: value(&passkey.credential_id)?,
+                key_type: value(&passkey.key_type)?,
+                key_algorithm: value(&passkey.key_algorithm)?,
+                key_curve: value(&passkey.key_curve)?,
+                key_value: value(&passkey.key_value)?,
+                rp_id: value(&passkey.rp_id)?,
+                user_handle: optional(&passkey.user_handle)?,
+                user_name: optional(&passkey.user_name)?,
+                counter: value(&passkey.counter)?,
+                rp_name: optional(&passkey.rp_name)?,
+                user_display_name: optional(&passkey.user_display_name)?,
+                discoverable: value(&passkey.discoverable)?,
+                creation_date: Some(passkey.creation_date.clone()),
+            })
+        })
+        .collect()
+}
+
 // The type's part of an item, encrypted for the entry it replaces, if any.
 // A new password goes into the history.
 fn encrypt_data(
@@ -798,6 +888,11 @@ fn encrypt_data(
                 password,
                 totp: value(login.totp.as_deref())?,
                 uris: encrypt_uris(login, entry)?,
+                passkeys: login
+                    .fido2_credentials
+                    .as_deref()
+                    .map(|passkeys| encrypt_passkeys(passkeys, entry))
+                    .transpose()?,
             }
         }
         CARD => {
@@ -1187,6 +1282,21 @@ mod test {
                         uri_checksum: None,
                     })
                     .collect(),
+                passkeys: Some(vec![rbw::db::Passkey {
+                    credential_id: next(),
+                    key_type: next(),
+                    key_algorithm: next(),
+                    key_curve: next(),
+                    key_value: next(),
+                    rp_id: next(),
+                    user_handle: next(),
+                    user_name: next(),
+                    counter: next(),
+                    rp_name: next(),
+                    user_display_name: next(),
+                    discoverable: next(),
+                    creation_date: None,
+                }]),
             },
             rbw::db::EntryData::SecureNote,
             rbw::db::EntryData::Card {
@@ -1352,6 +1462,39 @@ mod test {
             assert!(!error.contains("hunter2"), "{error}");
             assert!(error.contains("line 1, column"), "{error}");
         }
+    }
+
+    #[test]
+    fn reads_the_passkeys_it_prints() {
+        let mut login = entries().remove(0);
+        login.fields.clear();
+        let mut open =
+            |_: &rbw::db::Entry, value: Option<&str>| value.map(String::from);
+        let mut listed = item_json(&login, false, &mut open);
+        let listed = &mut listed["login"]["fido2Credentials"][0];
+        assert!(listed["rpId"].is_string());
+        assert!(listed.get("keyValue").is_none());
+
+        let mut item = item_json(&login, true, &mut open);
+        item["login"]["fido2Credentials"][0]["creationDate"] =
+            json!("2026-01-01T00:00:00.000Z");
+        let passkeys = |item: &Value| {
+            read_item(&item.to_string())
+                .map(|item| item.login.unwrap().fido2_credentials)
+        };
+        assert_eq!(passkeys(&item).unwrap().unwrap().len(), 1);
+        // an empty value, or none, would lose the passkey
+        for empty in [json!(""), Value::Null] {
+            let mut item = item.clone();
+            item["login"]["fido2Credentials"][0]["keyValue"] = empty;
+            assert!(passkeys(&item).is_err());
+        }
+        // left out, an edit keeps the passkeys
+        item["login"]
+            .as_object_mut()
+            .unwrap()
+            .remove("fido2Credentials");
+        assert!(passkeys(&item).unwrap().is_none());
     }
 
     #[test]

@@ -234,8 +234,8 @@ They print the entry as the server saved it, without secrets. They save:
 
 * logins, secure notes, cards, identities and SSH keys;
 * the name, notes, folder and favorite flag;
-* a login's username, password, TOTP secret and addresses with their match
-  types;
+* a login's username, password, TOTP secret, addresses with their match types
+  and passkeys;
 * every value of a card and of an identity;
 * an SSH key's private key, in OpenSSH format and without a passphrase. The
   public key and the fingerprint are taken from it;
@@ -245,8 +245,9 @@ Other keys, such as `id`, `object` or `collectionIds`, are ignored. `edit`
 replaces each of the values above, so send the whole entry: a missing password
 removes it, except for `favorite`, which stays as it is when it is left out.
 An edit that changes the password moves the old one into the history, as the
-official clients do. It keeps what `rbw` doesn't save, such as passkeys and
-attachments. If the entry changed on the server since the `revisionDate` of
+official clients do. A login's passkeys (`login.fido2Credentials`) stay as they
+are when the key is left out; an empty list removes them. It keeps what `rbw`
+doesn't save, such as attachments. If the entry changed on the server since the `revisionDate` of
 the entry on stdin, as `rbw item get` printed it, the edit fails with
 `conflict` instead of overwriting the change; without a `revisionDate`, it
 fails if the entry changed since the last sync.
@@ -254,18 +255,19 @@ fails if the entry changed since the last sync.
 Entries shared through an organization are read, edited and deleted like the
 others; an edit keeps the entry's `organizationId`, also when the item on stdin
 leaves the key out. An `organizationId` that is there, `null` included, must be
-the entry's. These aren't supported
-yet:
+the entry's. Creating an entry in an organization, or moving one into or out of
+it, isn't supported yet.
 
-* creating an entry in an organization, or moving one into or out of it;
-* saving passkeys (`login.fido2Credentials`).
+Passkeys have Bitwarden's format, in which every value is a string, `counter`
+and `discoverable` included. Without secrets, as in `rbw item list`, a passkey
+comes without its private key, `keyValue`.
 
 ### Entries that ask for the master password again
 
 An entry with Bitwarden's master password re-prompt has `"reprompt": 1`.
 While the vault is unlocked, everything of it stays closed but its name and
-what `rbw item list` shows: a login's username and addresses, a card's brand,
-an identity's title and names, an SSH key's public key and fingerprint. Its
+what `rbw item list` shows: a login's username, addresses and passkeys without
+their private key, a card's brand, an identity's title and names, an SSH key's public key and fingerprint. Its
 notes, custom fields and password history stay closed too. With
 `RBW_NONINTERACTIVE`, reading a closed value fails with `reprompt_required`,
 and `rbw item list --secrets` lists the entry as `rbw item list` does; in a

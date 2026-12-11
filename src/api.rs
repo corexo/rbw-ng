@@ -550,6 +550,7 @@ impl SyncResCipher {
                             .collect()
                     },
                 ),
+                passkeys: login.passkeys.clone(),
             }
         } else if let Some(card) = &self.card {
             crate::db::EntryData::Card {
@@ -660,6 +661,13 @@ struct CipherLogin {
     totp: Option<String>,
     #[serde(rename = "Uris", alias = "uris")]
     uris: Option<Vec<CipherLoginUri>>,
+    // left out when unknown, so that keep_server_data keeps the server's
+    #[serde(
+        rename = "fido2Credentials",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    passkeys: Option<Vec<crate::db::Passkey>>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
@@ -891,6 +899,7 @@ fn cipher_req_data(data: &crate::db::EntryData) -> CipherReqData {
             password,
             totp,
             uris,
+            passkeys,
         } => {
             let uris = if uris.is_empty() {
                 None
@@ -910,6 +919,7 @@ fn cipher_req_data(data: &crate::db::EntryData) -> CipherReqData {
                 password: password.clone(),
                 totp: totp.clone(),
                 uris,
+                passkeys: passkeys.clone(),
             };
             CipherReqData {
                 login: Some(login),
@@ -1052,8 +1062,8 @@ const SENT_LOGIN_KEYS: &[&str] =
 // server's copy of the cipher (from GET /ciphers/{id}):
 // - the keys in KEPT_CIPHER_KEYS
 // - the keys of the type object (login, card, identity, secure note) that
-//   rbw doesn't know about, such as passkeys, a login's autofill setting or
-//   an identity's company
+//   rbw doesn't know about, such as a login's autofill setting or an
+//   identity's company, and a login's passkeys if the request has none
 // - the checksum of each uri that is still the same ciphertext. official
 //   clients hide the uris of entries with their own key when the checksum
 //   is missing or wrong.
@@ -3115,6 +3125,42 @@ mod tests {
     }
 
     #[test]
+    fn edit_replaces_passkeys_only_if_given() {
+        let server: CipherLogin = serde_json::from_value(serde_json::json!({
+            "username": null, "password": null, "totp": null, "uris": null,
+            "fido2Credentials": [{
+                "credentialId": "2.cred",
+                "keyValue": "2.private",
+                "creationDate": "2026-01-01T00:00:00.000Z",
+            }],
+        }))
+        .unwrap();
+        let synced = server.passkeys.clone().unwrap();
+        assert_eq!(synced[0].key_value.as_deref(), Some("2.private"));
+        let server = serde_json::json!({ "login": server });
+        for (passkeys, sent) in [
+            (None, server["login"]["fido2Credentials"].clone()),
+            (Some(vec![]), serde_json::json!([])),
+            (
+                Some(vec![crate::db::Passkey::default(); 2]),
+                serde_json::json!(vec![crate::db::Passkey::default(); 2]),
+            ),
+        ] {
+            let login = cipher_req_data(&crate::db::EntryData::Login {
+                username: None,
+                password: None,
+                totp: None,
+                uris: vec![],
+                passkeys,
+            })
+            .login;
+            let mut req = serde_json::json!({ "login": login });
+            keep_server_data(&mut req, &server, "2026-11-23T00:00:00Z");
+            assert_eq!(req["login"]["fido2Credentials"], sent);
+        }
+    }
+
+    #[test]
     fn edit_sets_password_revision_date() {
         let server = serde_json::json!({
             "Login": {
@@ -3219,6 +3265,7 @@ mod tests {
                     match_type: None,
                     uri_checksum: Some("2.checksum".to_string()),
                 }],
+                passkeys: None,
             },
             &[],
             None,
@@ -3252,6 +3299,7 @@ mod tests {
             password: None,
             totp: None,
             uris: vec![],
+            passkeys: None,
         };
         assert_eq!(cipher_type(&login), 1);
         assert_eq!(cipher_type(&crate::db::EntryData::SecureNote), 2);

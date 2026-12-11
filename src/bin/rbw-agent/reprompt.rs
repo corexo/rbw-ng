@@ -140,6 +140,11 @@ mod test {
                         match_type: None,
                         uri_checksum: None,
                     }],
+                    passkeys: Some(vec![rbw::db::Passkey {
+                        rp_id: value("rp id"),
+                        key_value: value("passkey"),
+                        ..rbw::db::Passkey::default()
+                    }]),
                 },
             ),
             entry(
@@ -253,6 +258,7 @@ mod test {
             "passport",
             "identity username",
             "private key",
+            "passkey",
         ] {
             assert!(all.iter().any(|value| value == secret), "{secret}");
         }

@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+* `rbw item list|get|create|edit` read and save a login's passkeys, in
+  `login.fido2Credentials`. An edit without the key keeps them; an empty list,
+  which used to keep them, now removes them.
+
 ## [1.19.0] - 2026-11-26
 
 Programs can drive `rbw` without a terminal, the way they would drive

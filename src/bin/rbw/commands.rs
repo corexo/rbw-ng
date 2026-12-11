@@ -1667,6 +1667,7 @@ pub fn add(
             password,
             uris,
             totp: None,
+            passkeys: None,
         }
     };
 
@@ -1799,6 +1800,7 @@ pub fn generate(
                 password: Some(password),
                 uris,
                 totp: None,
+                passkeys: None,
             },
             &[],
             None,
@@ -1946,6 +1948,7 @@ fn edit_default(
                 password: entry_password,
                 uris: entry_uris,
                 totp: entry_totp,
+                passkeys: _,
             } = &entry.data
             else {
                 unreachable!();
@@ -1964,6 +1967,8 @@ fn edit_default(
                 password,
                 uris: entry_uris.clone(),
                 totp: entry_totp.clone(),
+                // the server's stay
+                passkeys: None,
             };
             (data, entry.fields.clone(), notes, history)
         }
@@ -2355,6 +2360,10 @@ fn edit_field(
     let mut notes = entry.notes.clone();
     let mut history = entry.history.clone();
     let mut data = entry.data.clone();
+    if let rbw::db::EntryData::Login { passkeys, .. } = &mut data {
+        // the server's stay
+        *passkeys = None;
+    }
 
     match (parsed, &mut data) {
         (Field::Name, _) => {
@@ -3230,6 +3239,7 @@ fn decrypt_cipher(
             password,
             totp,
             uris,
+            passkeys: _,
         } => DecryptedData::Login {
             username: decrypt_field(
                 Field::Username,
@@ -5119,6 +5129,7 @@ mod test {
                         uri_checksum: None,
                     },
                 ],
+                passkeys: None,
             },
             fields: vec![
                 rbw::db::Field {
@@ -5465,6 +5476,7 @@ mod test {
                         })
                         .collect(),
                     totp: None,
+                    passkeys: None,
                 },
                 fields: vec![],
                 notes: None,
